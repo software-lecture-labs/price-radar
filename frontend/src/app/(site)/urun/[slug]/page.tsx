@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 
+import { FavoriteControl } from "@/components/product/favorite-control";
 import { Price } from "@/components/product/price";
 import { PriceHistory } from "@/components/product/price-history";
 import { ProductGallery } from "@/components/product/product-gallery";
@@ -111,6 +112,9 @@ export default async function ProductPage(props: PageProps<"/urun/[slug]">) {
             <StoreIcon className="size-4" aria-hidden /> 4 mağazayı karşılaştır{" "}
             <ArrowDownIcon className="size-3.5" aria-hidden />
           </a>
+          <div className="mt-2">
+            <FavoriteControl productId={product.id} productTitle={product.title} />
+          </div>
 
           <div className="mt-5 rounded-xl border border-border-subtle bg-card p-5 sm:p-6">
             {best ? (
