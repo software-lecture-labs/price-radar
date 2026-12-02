@@ -12,7 +12,8 @@ import org.springframework.stereotype.Component;
 import com.priceradar.config.RateLimitProperties;
 
 /**
- * Allows each key at most {@code maxAttempts} attempts in a fixed window that starts with the key's first attempt.
+ * Counts attempts per key in fixed windows that start with the key's first attempt. Callers choose the key (for
+ * example {@code "login:" + email}) and the number of attempts it gets.
  *
  * <p>Counters are kept in memory: they reset when the application restarts, and with more than one backend
  * instance each instance would count on its own. That is enough for a single backend; running several would need a
@@ -21,7 +22,6 @@ import com.priceradar.config.RateLimitProperties;
 @Component
 public class RateLimiter {
 
-	private final int maxAttempts;
 	private final Duration window;
 	private final InstantSource clock;
 	private final ConcurrentHashMap<String, Window> windows = new ConcurrentHashMap<>();
@@ -29,22 +29,22 @@ public class RateLimiter {
 
 	@Autowired
 	public RateLimiter(RateLimitProperties properties) {
-		this(properties, InstantSource.system());
+		this(properties.window(), InstantSource.system());
 	}
 
-	RateLimiter(RateLimitProperties properties, InstantSource clock) {
-		this.maxAttempts = properties.maxAttempts();
-		this.window = properties.window();
+	RateLimiter(Duration window, InstantSource clock) {
+		this.window = window;
 		this.clock = clock;
 		this.nextCleanup = new AtomicReference<>(clock.instant().plus(window));
 	}
 
 	/**
-	 * Counts an attempt for the key.
+	 * Counts an attempt for the key. The attempt is counted before the caller does its work, so requests sent at the
+	 * same moment cannot all get through before any of them is counted.
 	 *
-	 * @throws RateLimitExceededException if the key has used all its attempts in the current window
+	 * @throws RateLimitExceededException if the key has already used {@code maxAttempts} in the current window
 	 */
-	public void acquire(String key) {
+	public void acquire(String key, int maxAttempts) {
 		var now = clock.instant();
 		removeEndedWindows(now);
 		var current = windows.compute(key, (k, existing) -> existing == null || existing.hasEnded(now)
@@ -53,6 +53,11 @@ public class RateLimiter {
 		if (current.attempts() > maxAttempts) {
 			throw new RateLimitExceededException(Duration.between(now, current.endsAt()));
 		}
+	}
+
+	/** Forgets the key's attempts, for example after a successful sign-in. */
+	public void reset(String key) {
+		windows.remove(key);
 	}
 
 	int trackedKeys() {

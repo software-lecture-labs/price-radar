@@ -54,10 +54,7 @@ server:
   compression:
     enabled: true
     mime-types: application/json,text/html,text/plain
-  # Tomcat applies X-Forwarded-* headers only from trusted proxies (private and loopback addresses by default,
-  # server.tomcat.remoteip.internal-proxies), such as the Next.js server. "framework" would trust them from any
-  # client, which would let a client pick its own IP and get around the sign-in rate limit.
-  forward-headers-strategy: native
+  forward-headers-strategy: framework
 
 management:
   endpoints:
@@ -92,9 +89,13 @@ app:
       access-token-ttl: 15m
       refresh-token-ttl: 30d
     rate-limit:
-      # Per endpoint (register, login, refresh) and client IP.
-      max-attempts: 20
       window: 15m
+      # Failed sign-ins per email address; a successful sign-in starts over.
+      login-attempts: 10
+      # Registrations per email address.
+      register-attempts: 10
+      # Per refresh token. Higher, because the frontend can refresh several times at once (prefetches, tabs).
+      refresh-attempts: 60
     cors:
       allowed-origins:
         - ${FRONTEND_ORIGIN:http://localhost:3000}

@@ -9,11 +9,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.priceradar.security.RateLimiter;
-
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 
 @RestController
@@ -22,32 +19,27 @@ import jakarta.validation.Valid;
 public class AuthController {
 
 	private final AuthService auth;
-	private final RateLimiter rateLimiter;
 
-	public AuthController(AuthService auth, RateLimiter rateLimiter) {
+	public AuthController(AuthService auth) {
 		this.auth = auth;
-		this.rateLimiter = rateLimiter;
 	}
 
 	@PostMapping("/register")
 	@ResponseStatus(HttpStatus.CREATED)
 	@Operation(summary = "Create an account and sign in")
-	public AuthResponse register(@Valid @RequestBody RegisterRequest request, HttpServletRequest httpRequest) {
-		countAttempt("register", httpRequest);
+	public AuthResponse register(@Valid @RequestBody RegisterRequest request) {
 		return auth.register(request);
 	}
 
 	@PostMapping("/login")
 	@Operation(summary = "Sign in with email and password")
-	public AuthResponse login(@Valid @RequestBody LoginRequest request, HttpServletRequest httpRequest) {
-		countAttempt("login", httpRequest);
+	public AuthResponse login(@Valid @RequestBody LoginRequest request) {
 		return auth.login(request);
 	}
 
 	@PostMapping("/refresh")
 	@Operation(summary = "Exchange a refresh token for a new access token")
-	public AccessTokenResponse refresh(@Valid @RequestBody RefreshRequest request, HttpServletRequest httpRequest) {
-		countAttempt("refresh", httpRequest);
+	public AccessTokenResponse refresh(@Valid @RequestBody RefreshRequest request) {
 		return auth.refresh(request.refreshToken());
 	}
 
@@ -62,16 +54,6 @@ public class AuthController {
 	@Operation(summary = "The signed-in user")
 	public UserProfile me(@CurrentSecurityContext(expression = "authentication.name") String userId) {
 		return auth.currentUser(userId);
-	}
-
-	/**
-	 * Each endpoint has its own limit per client IP, so refreshing a session does not use up sign-in attempts. The
-	 * address comes from Tomcat, which takes X-Forwarded-For into account only when the request arrives from a trusted
-	 * proxy ({@code server.forward-headers-strategy: native}); a client cannot pick its own address to get a fresh
-	 * limit.
-	 */
-	private void countAttempt(String endpoint, HttpServletRequest request) {
-		rateLimiter.acquire(endpoint + ":" + request.getRemoteAddr());
 	}
 
 }

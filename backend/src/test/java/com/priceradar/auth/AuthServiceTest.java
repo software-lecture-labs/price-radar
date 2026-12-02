@@ -6,11 +6,13 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -28,8 +30,11 @@ import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionOperations;
 
 import com.priceradar.common.exception.BusinessRuleException;
+import com.priceradar.config.RateLimitProperties;
 import com.priceradar.config.SecurityProperties;
 import com.priceradar.security.JwtService;
+import com.priceradar.security.RateLimitExceededException;
+import com.priceradar.security.RateLimiter;
 
 class AuthServiceTest {
 
@@ -37,6 +42,7 @@ class AuthServiceTest {
 	private static final SecurityProperties PROPERTIES = new SecurityProperties(
 			new SecurityProperties.Jwt(SECRET, "price-radar-test", Duration.ofMinutes(15), Duration.ofDays(30)),
 			new SecurityProperties.Cors(List.of("http://localhost:3000"), List.of("GET"), List.of("*"), true, 3600));
+	private static final RateLimitProperties LIMITS = new RateLimitProperties(Duration.ofMinutes(15), 3, 3, 3);
 
 	private final FakeTransactions transactions = new FakeTransactions();
 	private final PasswordEncoder passwordEncoder = new OutsideTransactionEncoder(transactions);
@@ -44,7 +50,7 @@ class AuthServiceTest {
 	private final UserRepository users = mock(UserRepository.class);
 	private final RefreshTokenRepository refreshTokens = mock(RefreshTokenRepository.class);
 	private final AuthService auth = new AuthService(users, refreshTokens, passwordEncoder, jwtService, PROPERTIES,
-			transactions);
+			transactions, new RateLimiter(LIMITS), LIMITS);
 
 	@Test
 	void registerNormalizesTheInputAndStoresOnlyAHash() {
@@ -194,6 +200,90 @@ class AuthServiceTest {
 	void hashIsLowercaseHexSha256() {
 		assertThat(AuthService.hash("abc"))
 				.isEqualTo("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+	}
+
+	@Test
+	void registerWithoutAPhoneStoresNoPhone() {
+		given(users.create(anyString(), anyString(), isNull(), anyString()))
+				.willAnswer(call -> account(42, call.getArgument(0), call.getArgument(3), Role.USER));
+
+		auth.register(new RegisterRequest("Ayşe Yılmaz", "ayse@example.com", null, "correct horse"));
+
+		then(users).should().create(eq("ayse@example.com"), eq("Ayşe Yılmaz"), isNull(), anyString());
+	}
+
+	@Test
+	void wrongPasswordsLockOnlyTheAccountTheyWereTypedFor() {
+		given(users.findByEmail("ayse@example.com"))
+				.willReturn(Optional.of(account(42, "ayse@example.com", passwordEncoder.encode("correct horse"),
+						Role.USER)));
+		given(users.findByEmail("mehmet@example.com"))
+				.willReturn(Optional.of(account(43, "mehmet@example.com", passwordEncoder.encode("battery staple"),
+						Role.USER)));
+
+		for (int i = 0; i < LIMITS.loginAttempts(); i++) {
+			assertThatThrownBy(() -> auth.login(new LoginRequest("ayse@example.com", "wrong horse")))
+					.isInstanceOf(BadCredentialsException.class);
+		}
+
+		// Refused even with the right password and a differently written address, before the database or BCrypt.
+		assertThatThrownBy(() -> auth.login(new LoginRequest(" AYSE@example.com", "correct horse")))
+				.isInstanceOf(RateLimitExceededException.class);
+		then(users).should(times(LIMITS.loginAttempts())).findByEmail("ayse@example.com");
+		// Every other account still signs in.
+		assertThat(auth.login(new LoginRequest("mehmet@example.com", "battery staple")).user().email())
+				.isEqualTo("mehmet@example.com");
+	}
+
+	@Test
+	void aSuccessfulLoginStartsTheCountOver() {
+		given(users.findByEmail("ayse@example.com"))
+				.willReturn(Optional.of(account(42, "ayse@example.com", passwordEncoder.encode("correct horse"),
+						Role.USER)));
+		for (int i = 0; i < LIMITS.loginAttempts() - 1; i++) {
+			assertThatThrownBy(() -> auth.login(new LoginRequest("ayse@example.com", "wrong horse")))
+					.isInstanceOf(BadCredentialsException.class);
+		}
+
+		auth.login(new LoginRequest("ayse@example.com", "correct horse"));
+
+		for (int i = 0; i < LIMITS.loginAttempts(); i++) {
+			assertThatThrownBy(() -> auth.login(new LoginRequest("ayse@example.com", "wrong horse")))
+					.isInstanceOf(BadCredentialsException.class);
+		}
+	}
+
+	@Test
+	void registrationsAreLimitedPerEmailAddress() {
+		given(users.create(anyString(), anyString(), anyString(), anyString()))
+				.willThrow(new DuplicateKeyException("users_email_key"));
+		for (int i = 0; i < LIMITS.registerAttempts(); i++) {
+			assertThatThrownBy(() -> auth.register(
+					new RegisterRequest("Ayşe Yılmaz", "ayse@example.com", "05321234567", "correct horse")))
+					.isInstanceOf(BusinessRuleException.class);
+		}
+
+		assertThatThrownBy(() -> auth.register(
+				new RegisterRequest("Ayşe Yılmaz", "ayse@example.com", "05321234567", "correct horse")))
+				.isInstanceOf(RateLimitExceededException.class);
+		assertThatThrownBy(() -> auth.register(
+				new RegisterRequest("Mehmet Kaya", "mehmet@example.com", "05321234568", "battery staple")))
+				.isInstanceOf(BusinessRuleException.class);
+	}
+
+	@Test
+	void refreshesAreLimitedPerTokenAndUnknownTokensAreNotCounted() {
+		given(refreshTokens.findActiveUserId(AuthService.hash("refresh-token"))).willReturn(Optional.of(42L));
+		given(users.findById(42)).willReturn(Optional.of(account(42, "ayse@example.com", "hash", Role.USER)));
+		for (int i = 0; i < LIMITS.refreshAttempts(); i++) {
+			auth.refresh("refresh-token");
+		}
+
+		assertThatThrownBy(() -> auth.refresh("refresh-token")).isInstanceOf(RateLimitExceededException.class);
+		for (int i = 0; i < 2 * LIMITS.refreshAttempts(); i++) {
+			var guess = "guess-" + i;
+			assertThatThrownBy(() -> auth.refresh(guess)).isInstanceOf(BadCredentialsException.class);
+		}
 	}
 
 	private static UserAccount account(long id, String email, String passwordHash, Role role) {

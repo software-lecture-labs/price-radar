@@ -2,10 +2,8 @@ package com.priceradar.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
-import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import java.time.Duration;
@@ -21,11 +19,9 @@ import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
-import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 import com.priceradar.common.exception.BusinessRuleException;
 import com.priceradar.security.RateLimitExceededException;
-import com.priceradar.security.RateLimiter;
 
 @WebMvcTest(AuthController.class)
 @AutoConfigureMockMvc(addFilters = false)
@@ -41,9 +37,6 @@ class AuthControllerTest {
 
 	@MockitoBean
 	private AuthService auth;
-
-	@MockitoBean
-	private RateLimiter rateLimiter;
 
 	@Test
 	void registerCreatesTheAccountAndSignsIn() {
@@ -164,51 +157,29 @@ class AuthControllerTest {
 	}
 
 	@Test
-	void attemptsAreCountedPerEndpointAndTheAddressTomcatResolved() {
-		given(auth.login(any())).willReturn(SIGNED_IN);
+	void registerWithoutAPhoneCreatesTheAccount() {
 		given(auth.register(any())).willReturn(SIGNED_IN);
 
-		assertThat(post("/api/v1/auth/login", """
-				{"email": "ayse@example.com", "password": "correct horse"}""")
-				.with(fromAddress("203.0.113.7"))
-				.header("X-Forwarded-For", "198.51.100.1")).hasStatusOk();
 		assertThat(post("/api/v1/auth/register", """
-				{"fullName": "Ayşe Yılmaz", "email": "ayse@example.com", "phone": "05321234567",
-				 "password": "correct horse"}""").with(fromAddress("203.0.113.7"))).hasStatus(201);
-		assertThat(post("/api/v1/auth/refresh", """
-				{"refreshToken": "refresh-token"}""").with(fromAddress("203.0.113.7"))).hasStatusOk();
+				{"fullName": "Ayşe Yılmaz", "email": "ayse@example.com", "password": "correct horse"}"""))
+				.hasStatus(201);
+		assertThat(post("/api/v1/auth/register", """
+				{"fullName": "Ayşe Yılmaz", "email": "ayse@example.com", "phone": "", "password": "correct horse"}"""))
+				.hasStatus(201);
 
-		then(rateLimiter).should().acquire("login:203.0.113.7");
-		then(rateLimiter).should().acquire("register:203.0.113.7");
-		then(rateLimiter).should().acquire("refresh:203.0.113.7");
-		then(rateLimiter).shouldHaveNoMoreInteractions();
+		then(auth).should().register(new RegisterRequest("Ayşe Yılmaz", "ayse@example.com", null, "correct horse"));
+		then(auth).should().register(new RegisterRequest("Ayşe Yılmaz", "ayse@example.com", "", "correct horse"));
 	}
 
 	@Test
 	void tooManyAttemptsAre429WithRetryAfter() {
-		willThrow(new RateLimitExceededException(Duration.ofSeconds(90))).given(rateLimiter).acquire(anyString());
+		given(auth.login(any())).willThrow(new RateLimitExceededException(Duration.ofSeconds(90)));
 
 		var result = assertThat(post("/api/v1/auth/login", """
 				{"email": "ayse@example.com", "password": "correct horse"}""")).hasStatus(429);
 
 		result.headers().hasValue(HttpHeaders.RETRY_AFTER, "90");
 		result.bodyJson().extractingPath("$.title").asString().isEqualTo("Too many requests");
-		verifyNoInteractions(auth);
-	}
-
-	@Test
-	void logoutIsNotRateLimited() {
-		assertThat(post("/api/v1/auth/logout", """
-				{"refreshToken": "refresh-token"}""")).hasStatus(204);
-
-		verifyNoInteractions(rateLimiter);
-	}
-
-	private static RequestPostProcessor fromAddress(String address) {
-		return request -> {
-			request.setRemoteAddr(address);
-			return request;
-		};
 	}
 
 	private MockMvcTester.MockMvcRequestBuilder post(String uri, String json) {

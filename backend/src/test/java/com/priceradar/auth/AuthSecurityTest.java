@@ -20,7 +20,6 @@ import org.springframework.test.web.servlet.assertj.MockMvcTester;
 
 import com.priceradar.config.SecurityProperties;
 import com.priceradar.security.JwtService;
-import com.priceradar.security.RateLimiter;
 import com.priceradar.security.SecurityConfig;
 
 /** The real filter chain: which auth endpoints are public and what an anonymous caller gets. */
@@ -41,9 +40,6 @@ class AuthSecurityTest {
 
 	@MockitoBean
 	private AuthService auth;
-
-	@MockitoBean
-	private RateLimiter rateLimiter;
 
 	@Test
 	void signInEndpointsArePublic() {
