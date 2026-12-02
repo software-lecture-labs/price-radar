@@ -88,6 +88,14 @@ app:
       issuer: price-radar
       access-token-ttl: 15m
       refresh-token-ttl: 30d
+    rate-limit:
+      window: 15m
+      # Failed sign-ins per email address; a successful sign-in starts over.
+      login-attempts: 10
+      # Registrations per email address.
+      register-attempts: 10
+      # Per refresh token. Higher, because the frontend can refresh several times at once (prefetches, tabs).
+      refresh-attempts: 60
     cors:
       allowed-origins:
         - ${FRONTEND_ORIGIN:http://localhost:3000}
