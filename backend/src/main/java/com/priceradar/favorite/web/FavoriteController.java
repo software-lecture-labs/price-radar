@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.priceradar.common.web.CurrentUser;
 import com.priceradar.favorite.service.FavoriteService;
 
 import io.swagger.v3.oas.annotations.Operation;

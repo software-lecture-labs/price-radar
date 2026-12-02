@@ -19,6 +19,9 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 
 import com.priceradar.TestDatabase;
 import com.priceradar.alert.domain.PriceAlert;
+import com.priceradar.alert.service.PriceAlertService;
+import com.priceradar.common.exception.BusinessRuleException;
+import com.priceradar.common.exception.ResourceNotFoundException;
 
 @Tag("integration")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
@@ -153,6 +156,37 @@ class PriceAlertDatabaseTest {
 
 		assertThat(alerts.findAll(ayse)).extracting(PriceAlert::productId).containsExactly(phone);
 		assertThat(alerts.count(mehmet)).isZero();
+	}
+
+	@Test
+	void theServiceEnforcesTheLimitAgainstTheDatabase() {
+		var service = new PriceAlertService(alerts);
+		jdbc.sql("""
+				INSERT INTO marketplace_products (store_id, external_id, title)
+				SELECT :store, 'bulk-' || n, 'Ürün ' || n FROM generate_series(1, :count) AS n""")
+				.param("store", trendyol)
+				.param("count", PriceAlertService.MAX_ALERTS)
+				.update();
+		jdbc.sql("""
+				INSERT INTO price_alerts (user_id, marketplace_product_id, target_price)
+				SELECT :user, id, 100 FROM marketplace_products WHERE external_id LIKE 'bulk-%'""")
+				.param("user", ayse)
+				.update();
+		var oneMore = product("extra", "Bir tane daha");
+		var existing = jdbc.sql("SELECT id FROM marketplace_products WHERE external_id = 'bulk-1'")
+				.query(Long.class)
+				.single();
+
+		assertThatThrownBy(() -> service.save(ayse, oneMore, BigDecimal.TEN)).isInstanceOf(BusinessRuleException.class);
+		assertThat(service.save(ayse, existing, new BigDecimal("80.00"))).isFalse();
+		assertThat(service.save(mehmet, oneMore, BigDecimal.TEN)).isTrue();
+		assertThatThrownBy(() -> service.save(ayse, 9_999, BigDecimal.TEN))
+				.isInstanceOf(ResourceNotFoundException.class);
+		assertThatThrownBy(() -> service.save(9_999, oneMore, BigDecimal.TEN))
+				.isInstanceOf(ResourceNotFoundException.class);
+		assertThat(alerts.count(ayse)).isEqualTo(PriceAlertService.MAX_ALERTS);
+		assertThat(alerts.findTarget(ayse, existing)).hasValueSatisfying(
+				target -> assertThat(target).isEqualByComparingTo("80.00"));
 	}
 
 	private record Source(long id, Instant fetchedAt) {

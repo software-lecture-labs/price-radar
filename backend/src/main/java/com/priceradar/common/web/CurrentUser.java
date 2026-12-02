@@ -1,4 +1,4 @@
-package com.priceradar.favorite.web;
+package com.priceradar.common.web;
 
 import java.security.Principal;
 
@@ -6,12 +6,12 @@ import org.springframework.security.authentication.AuthenticationCredentialsNotF
 import org.springframework.security.authentication.BadCredentialsException;
 
 /** Reads the signed-in user's id. The JWT filter puts the token's subject, the user id, in the principal name. */
-final class CurrentUser {
+public final class CurrentUser {
 
 	private CurrentUser() {
 	}
 
-	static long id(Principal principal) {
+	public static long id(Principal principal) {
 		if (principal == null || principal.getName() == null) {
 			throw new AuthenticationCredentialsNotFoundException("No signed-in user");
 		}

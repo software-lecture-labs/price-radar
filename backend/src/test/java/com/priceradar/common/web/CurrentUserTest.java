@@ -1,4 +1,4 @@
-package com.priceradar.favorite.web;
+package com.priceradar.common.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
