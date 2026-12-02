@@ -51,7 +51,7 @@ class UserAccountsDatabaseTest {
 
 	@BeforeEach
 	void emptyTables() {
-		jdbc.sql("TRUNCATE refresh_tokens, users RESTART IDENTITY").update();
+		jdbc.sql("TRUNCATE refresh_tokens, users RESTART IDENTITY CASCADE").update();
 	}
 
 	@Test

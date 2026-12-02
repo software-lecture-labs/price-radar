@@ -1,7 +1,6 @@
 package com.priceradar.favorite.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.math.BigDecimal;
@@ -159,15 +158,19 @@ class FavoriteDatabaseTest {
 	}
 
 	@Test
-	void theTablesOtherTestsTruncateCanStillBeTruncatedOnTheirOwn() {
+	void truncatingUsersOrProductsLeavesNoOrphanFavorites() {
 		favorites.add(ayse, product("1", "Telefon"));
+		jdbc.sql("TRUNCATE refresh_tokens, users RESTART IDENTITY CASCADE").update();
+		assertThat(jdbc.sql("SELECT count(*) FROM favorites").query(Integer.class).single()).isZero();
 
-		assertThatCode(() -> jdbc.sql("TRUNCATE refresh_tokens, users RESTART IDENTITY").update())
-				.doesNotThrowAnyException();
-		assertThatCode(() -> jdbc.sql("""
-				TRUNCATE product_observations, marketplace_products, source_files, stores RESTART IDENTITY""")
-				.update())
-				.doesNotThrowAnyException();
+		var newUser = user("yeni@example.com");
+		assertThat(favorites.count(newUser)).isZero();
+
+		favorites.add(newUser, product("2", "Kulaklık"));
+		jdbc.sql("""
+				TRUNCATE product_observations, marketplace_products, source_files, stores RESTART IDENTITY CASCADE""")
+				.update();
+		assertThat(favorites.count(newUser)).isZero();
 	}
 
 	@Test

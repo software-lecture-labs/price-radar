@@ -37,7 +37,7 @@ abstract class MarketplaceDatabaseTest {
 
 	@BeforeEach
 	void emptyTables() {
-		jdbc.sql("TRUNCATE product_observations, marketplace_products, source_files, stores RESTART IDENTITY")
+		jdbc.sql("TRUNCATE product_observations, marketplace_products, source_files, stores RESTART IDENTITY CASCADE")
 				.update();
 	}
 
