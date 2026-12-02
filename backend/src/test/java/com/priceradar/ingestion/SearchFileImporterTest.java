@@ -52,7 +52,8 @@ class SearchFileImporterTest {
 
 	@BeforeEach
 	void setUp() {
-		jdbc.sql("TRUNCATE product_observations, marketplace_products, source_files, stores RESTART IDENTITY").update();
+		jdbc.sql("TRUNCATE product_observations, marketplace_products, source_files, stores RESTART IDENTITY CASCADE")
+				.update();
 		fixtures = new SearchFileFixtures(repositoryRoot);
 		importer = new SearchFileImporter(new MarketplaceImportRepository(jdbc),
 				new DataSourceTransactionManager(dataSource));
