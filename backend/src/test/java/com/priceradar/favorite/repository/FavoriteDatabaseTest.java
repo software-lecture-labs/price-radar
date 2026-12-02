@@ -54,7 +54,7 @@ class FavoriteDatabaseTest {
 	void freshData() {
 		jdbc.sql("""
 				TRUNCATE favorites, refresh_tokens, users, product_observations, marketplace_products,
-					source_files, stores RESTART IDENTITY""")
+					source_files, stores RESTART IDENTITY CASCADE""")
 				.update();
 		ayse = user("ayse@example.com");
 		mehmet = user("mehmet@example.com");
