@@ -29,7 +29,7 @@ class MarketplaceSchemaTest {
 	static void migrateSchema() {
 		database = TestDatabase.open();
 		flyway = database.flyway();
-		assertThat(flyway.migrate().migrationsExecuted).isEqualTo(3);
+		assertThat(flyway.migrate().migrationsExecuted).isEqualTo(5);
 	}
 
 	@AfterAll
